@@ -1,0 +1,196 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "¿Cómo quieres conectarte?",
+        "menu_options": {
+          "cloud": "Cuenta de iRobot (recomendado)",
+          "local": "Solo local (emparejamiento manual)"
+        }
+      },
+      "cloud": {
+        "title": "Iniciar sesión en iRobot",
+        "description": "Home Assistant inicia sesión igual que la aplicación. Encuentra la configuración de inicio de sesión automáticamente y luego lee la clave local de cada robot desde tu cuenta, así que no hace falta emparejar con el botón HOME ni volver a introducir nada más adelante.\n\nTu contraseña se guarda en la entrada de configuración para que las sesiones se renueven solas.",
+        "data": {
+          "username": "Correo electrónico",
+          "password": "Contraseña",
+          "country_code": "Código de país"
+        }
+      },
+      "pick_robot": {
+        "title": "Elige un robot",
+        "description": "Añade un robot ahora; vuelve a ejecutar la integración para añadir los demás.",
+        "data": {
+          "blid": "Robot"
+        }
+      },
+      "manual_host": {
+        "title": "Robot no encontrado en esta red",
+        "description": "Está en tu cuenta, pero no respondió a la búsqueda en la red. Introduce su dirección IP.",
+        "data": {
+          "blid": "Robot",
+          "host": "Dirección IP"
+        }
+      },
+      "local": {
+        "title": "Selecciona tu robot",
+        "description": "Estos robots respondieron a la búsqueda en tu red.",
+        "data": {
+          "host": "Robot"
+        }
+      },
+      "manual": {
+        "title": "Introduce la dirección IP del robot",
+        "data": {
+          "host": "Dirección IP"
+        }
+      },
+      "password": {
+        "title": "Emparejar con el robot",
+        "description": "Coloca {host} en su base y mantén pulsado el botón HOME hasta que emita una serie de tonos (unos dos segundos). Suéltalo y envía este formulario en menos de 30 segundos."
+      },
+      "reauth_confirm": {
+        "title": "Vuelve a introducir tu contraseña de iRobot",
+        "description": "Se rechazó la contraseña de {username}. Introdúcela de nuevo para recuperar las funciones en la nube.",
+        "data": {
+          "password": "Contraseña"
+        }
+      },
+      "discovery_confirm": {
+        "title": "{name} encontrado",
+        "description": "Se encontró un robot en {host}. Inicia sesión con tu cuenta de iRobot para terminar automáticamente, o emparéjalo a mano con el botón HOME.",
+        "menu_options": {
+          "cloud": "Iniciar sesión con mi cuenta de iRobot",
+          "password": "Emparejar con el botón HOME"
+        }
+      },
+      "reconfigure": {
+        "title": "Cambiar dirección IP",
+        "description": "Usa esta opción si el robot cambió de dirección.",
+        "data": {
+          "host": "Dirección IP"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "No se pudo conectar con el robot ni con el servicio de iRobot.",
+      "invalid_auth": "Se rechazó esa combinación de correo electrónico y contraseña.",
+      "not_in_pairing_mode": "El robot no entregó una clave. Mantén pulsado HOME hasta que suene y vuelve a intentarlo.",
+      "no_blid": "No se pudo determinar el BLID del robot.",
+      "no_robots": "Esa cuenta no tiene robots registrados.",
+      "unknown": "Algo salió mal. Revisa los registros para más detalles."
+    },
+    "abort": {
+      "already_configured": "Este robot ya está configurado.",
+      "reauth_successful": "Sesión iniciada de nuevo.",
+      "reconfigure_successful": "Dirección actualizada.",
+      "no_blid": "No se pudo determinar el BLID del robot a partir de su nombre de host."
+    },
+    "flow_title": "{name}"
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opciones de iRobot Advanced",
+        "data": {
+          "enable_cloud": "Activar funciones en la nube",
+          "username": "Correo electrónico",
+          "password": "Contraseña",
+          "country_code": "Código de país",
+          "app_id": "ID de la aplicación (avanzado)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "battery": { "name": "Batería" },
+      "phase": { "name": "Fase" },
+      "cycle": { "name": "Ciclo" },
+      "error": { "name": "Error" },
+      "area_cleaned": { "name": "Área limpiada" },
+      "mission_minutes": { "name": "Duración de la limpieza" },
+      "last_mission_start": { "name": "Inicio de la última limpieza" },
+      "total_missions": { "name": "Limpiezas totales" },
+      "total_runtime": { "name": "Tiempo de funcionamiento total" },
+      "wifi_signal": { "name": "Señal wifi" },
+      "obstacle_count": { "name": "Fotos de obstáculos" },
+      "map_count": { "name": "Mapas" },
+      "schedule": { "name": "Programación" }
+    },
+    "binary_sensor": {
+      "bin_full": { "name": "Depósito lleno" },
+      "bin_present": { "name": "Depósito colocado" },
+      "docked": { "name": "En la base" },
+      "error": { "name": "Error" },
+      "child_lock": { "name": "Bloqueo infantil" },
+      "cloud_connected": { "name": "Conectado a la nube" }
+    },
+    "switch": {
+      "child_lock": { "name": "Bloqueo infantil" },
+      "edge_clean": { "name": "Limpieza de bordes" },
+      "two_pass": { "name": "Dos pasadas" },
+      "schedule_hold": { "name": "Pausar programación" },
+      "carpet_boost": { "name": "Potencia en alfombras" }
+    },
+    "select": {
+      "room": { "name": "Limpiar habitación" }
+    },
+    "camera": {
+      "map": { "name": "Mapa" },
+      "live": { "name": "Cámara en directo" }
+    },
+    "image": {
+      "obstacle": { "name": "Obstáculo {index}" }
+    }
+  },
+  "services": {
+    "clean_rooms": {
+      "name": "Limpiar habitaciones",
+      "description": "Inicia una limpieza limitada a regiones concretas del mapa.",
+      "fields": {
+        "entity_id": { "name": "Aspiradora", "description": "Entidad de aspiradora de destino." },
+        "regions": { "name": "ID de regiones", "description": "Lista de ID de regiones del mapa." },
+        "pmap_id": { "name": "ID del mapa", "description": "Por defecto, el primer mapa conocido." },
+        "two_pass": { "name": "Dos pasadas", "description": "Hace dos pasadas sobre cada región." }
+      }
+    },
+    "set_schedule": {
+      "name": "Establecer programación",
+      "description": "Escribe en el robot la programación semanal de limpieza.",
+      "fields": {
+        "entity_id": { "name": "Aspiradora", "description": "Entidad de aspiradora de destino." },
+        "schedule": { "name": "Programación", "description": "Lista de entradas con día, activado, hora y minuto." },
+        "use_v2": { "name": "Forzar cleanSchedule2", "description": "Fuerza el formato de programación más reciente, con habitaciones, aunque no se indiquen habitaciones." }
+      }
+    },
+    "empty_bin": {
+      "name": "Vaciar depósito",
+      "description": "Inicia el vaciado en la Clean Base.",
+      "fields": {
+        "entity_id": { "name": "Aspiradora", "description": "Entidad de aspiradora de destino." }
+      }
+    },
+    "locate_robot": {
+      "name": "Localizar robot",
+      "description": "Hace que el robot emita un sonido para encontrarlo.",
+      "fields": {
+        "entity_id": { "name": "Aspiradora", "description": "Entidad de aspiradora de destino." }
+      }
+    },
+    "refresh_maps": {
+      "name": "Actualizar mapas",
+      "description": "Fuerza una actualización desde la nube de los mapas, el historial y las fotos de obstáculos.",
+      "fields": {
+        "entity_id": { "name": "Aspiradora", "description": "Entidad de aspiradora de destino." }
+      }
+    },
+    "get_live_view_config": {
+      "name": "Obtener configuración de vista en directo",
+      "description": "Obtiene la configuración del visor WebRTC de KVS para un robot con cámara e inicia la transmisión.",
+      "fields": {
+        "entity_id": { "name": "Aspiradora", "description": "Entidad de aspiradora de destino." }
+      }
+    }
+  }
+}
