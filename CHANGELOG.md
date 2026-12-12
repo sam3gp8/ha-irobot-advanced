@@ -17,6 +17,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Replace heuristic UMF layer parsing once enough map samples are available.
 
+## [0.7.7] — 2026-12-12
+
+### Added
+
+- Local copy of the robot's maps. Map geometry and rooms are saved in Home
+  Assistant's storage (`.storage/irobot_advanced.map_cache.<blid>`, included in
+  HA backups) the first time they are fetched, loaded at startup before the
+  cloud is asked, and used whenever the cloud has nothing newer. The map, room
+  outlines and room cleaning keep working if iRobot's cloud is down, gone, or
+  turned off in the options. Maps the cloud stops listing are kept.
+- Diagnostics `map_cache` section (counts and age only).
+
 ## [0.7.6] — 2026-12-12
 
 ### Added

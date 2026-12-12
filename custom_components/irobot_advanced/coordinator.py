@@ -30,6 +30,7 @@ from .const import (
 )
 from .live_view import LiveViewSession
 from .local_client import RoombaLocalClient, async_discover
+from .map_cache import MapCache
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -105,6 +106,9 @@ class IRobotCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.pmap_umf: dict[str, dict[str, Any]] = {}
         self._pmap_umf_version: dict[str, str] = {}
         self.pmap_umf_status: dict[str, str] = {}
+        # Last good copy of every map, kept in HA storage so the map and rooms
+        # survive the cloud going away. Loaded in async_start.
+        self.map_cache = MapCache(hass, self.blid)
         self.missions: list[dict[str, Any]] = []
         self.obstacles: list[dict[str, Any]] = []
         self.cloud_error: str | None = None
@@ -113,7 +117,25 @@ class IRobotCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     # ------------------------------------------------------------------ setup
 
     async def async_start(self) -> None:
+        await self._async_load_map_cache()
         await self.local.async_connect()
+
+    async def _async_load_map_cache(self) -> None:
+        """Fill the map state from the saved copy before the cloud is asked."""
+        cache = await self.map_cache.async_load()
+        self.pmaps = list(cache["pmaps"])
+        for pmap_id, saved in cache["maps"].items():
+            if saved.get("details"):
+                self.pmap_details[pmap_id] = saved["details"]
+            if saved.get("umf"):
+                self.pmap_umf[pmap_id] = saved["umf"]
+                if saved.get("umf_version"):
+                    self._pmap_umf_version[pmap_id] = str(saved["umf_version"])
+                self.pmap_umf_status[pmap_id] = "saved copy"
+        if cache["maps"]:
+            _LOGGER.debug(
+                "Loaded %d saved map(s) for %s", len(cache["maps"]), self.blid
+            )
 
     async def async_stop(self) -> None:
         await self.local.async_disconnect()
@@ -275,9 +297,16 @@ class IRobotCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def _async_refresh_cloud(self) -> None:
         assert self.cloud is not None
-        self.pmaps = await self.cloud.async_get_pmaps(self.blid)
+        pmaps = await self.cloud.async_get_pmaps(self.blid)
+        if pmaps:
+            # Keep saved maps the cloud stopped listing; cloud copies win.
+            fresh = {p.get("pmap_id") or p.get("id") for p in pmaps}
+            self.pmaps = list(pmaps) + [
+                p for p in self.pmaps if (p.get("pmap_id") or p.get("id")) not in fresh
+            ]
+        # An empty answer is not a reason to forget the saved maps.
 
-        for pmap in self.pmaps:
+        for pmap in pmaps or []:
             pmap_id = pmap.get("pmap_id") or pmap.get("id")
             if not pmap_id:
                 continue
@@ -300,6 +329,8 @@ class IRobotCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 detail = self.pmap_umf.get(pmap_id)
             if detail:
                 self.pmap_details[pmap_id] = detail
+
+        await self._async_save_maps()
 
         self.missions = await self.cloud.async_get_mission_history(self.blid)
         self.obstacles = await self.cloud.async_get_obstacle_snapshots(self.blid)
@@ -333,7 +364,19 @@ class IRobotCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self.pmap_umf_status[pmap_id] = "ok" if rank == 1 else f"ok (version {rank})"
                 return
             errors.append(f"empty {type(umf).__name__}")
-        self.pmap_umf_status[pmap_id] = "error: " + "; ".join(errors)
+        status = "error: " + "; ".join(errors)
+        if pmap_id in self.pmap_umf:
+            status += "; using saved copy"
+        self.pmap_umf_status[pmap_id] = status
+
+    async def _async_save_maps(self) -> None:
+        """Write anything new to the local map copy. Never raises."""
+        try:
+            await self.map_cache.async_update(
+                self.pmaps, self.pmap_details, self.pmap_umf, self._pmap_umf_version
+            )
+        except Exception as err:
+            _LOGGER.warning("Could not save the local map copy: %s", err)
 
     @property
     def robot_pmap_ids(self) -> list[str]:

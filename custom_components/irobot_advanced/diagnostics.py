@@ -97,6 +97,8 @@ async def async_get_config_entry_diagnostics(
         # Which map sources work on this account, and the structure (never the
         # values) of the UMF geometry, so a room-level map can be drawn.
         "map": await _map_probe(coordinator),
+        # The local copy of the maps that keeps them working without the cloud.
+        "map_cache": coordinator.map_cache.summary(),
         # Shapes only -- useful for fixing the heuristic parsers without
         # anyone having to paste their map data into an issue. Goes one level
         # deeper into the structures we're still nailing down (region objects,

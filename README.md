@@ -14,6 +14,11 @@ Control and state run **directly over your LAN**. The cloud is optional and only
 used for data that genuinely lives there: map geometry, mission history and
 obstacle images.
 
+Maps are saved locally the first time they're fetched (in Home Assistant's
+`.storage`, so they're in your backups). After that the map, room outlines and
+room cleaning keep working without the cloud, even if iRobot's servers go away
+or you turn cloud sign-in off.
+
 ---
 
 ## Why this exists
