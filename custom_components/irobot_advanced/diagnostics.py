@@ -58,6 +58,10 @@ async def async_get_config_entry_diagnostics(
             "connected": coordinator.local.connected,
             "state": async_redact_data(coordinator.reported, REDACT_STATE),
             "position": coordinator.position,
+            "last_refusal": coordinator.local.last_refusal,
+            # Result of the automatic BLID/password/IP check after a refused
+            # login. Booleans and counts only.
+            "auth_recovery": coordinator.local_recovery,
         },
         "cloud": {
             "enabled": coordinator.cloud is not None,

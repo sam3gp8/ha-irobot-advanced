@@ -15,11 +15,13 @@ import logging
 import math
 from typing import Any
 
+import aiohttp
 from homeassistant.components.camera import Camera, CameraEntityFeature
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from . import map_render
 from .const import DOMAIN
 from .coordinator import IRobotCoordinator
 from .entity import IRobotEntity
@@ -57,6 +59,7 @@ class IRobotMapCamera(IRobotEntity, Camera):
         IRobotEntity.__init__(self, coordinator, "map")
         Camera.__init__(self)
         self._cached: bytes | None = None
+        self._rendered_ok = True
 
     @property
     def available(self) -> bool:
@@ -67,16 +70,21 @@ class IRobotMapCamera(IRobotEntity, Camera):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
+        umf = self.coordinator.primary_umf
+        body = map_render.first_map(umf) if umf else None
+        header = (body or {}).get("map_header") or {}
         return {
             "maps": len(self.coordinator.pmaps),
+            "map_name": header.get("name"),
             "position": self.coordinator.position or None,
         }
 
     async def async_camera_image(
         self, width: int | None = None, height: int | None = None
     ) -> bytes | None:
-        # Prefer the server-rendered raster when the cloud is wired up.
-        if self.coordinator.cloud is not None and self.coordinator.pmaps:
+        # The cloud raster answered 400 on a j9 for every map (0.7.1
+        # diagnostics), so it is tried once and dropped after a client error.
+        if self._rendered_ok and self.coordinator.cloud is not None and self.coordinator.pmaps:
             map_id = self.coordinator.pmaps[0].get("pmap_id") or self.coordinator.pmaps[0].get("id")
             if map_id:
                 try:
@@ -84,6 +92,10 @@ class IRobotMapCamera(IRobotEntity, Camera):
                     if image:
                         self._cached = image
                         return image
+                except aiohttp.ClientResponseError as err:
+                    if 400 <= err.status < 500:
+                        self._rendered_ok = False
+                    _LOGGER.debug("Rendered map unavailable, drawing locally: %s", err)
                 except Exception as err:
                     _LOGGER.debug("Rendered map unavailable, drawing locally: %s", err)
 
@@ -101,11 +113,16 @@ class IRobotMapCamera(IRobotEntity, Camera):
             _LOGGER.warning("Pillow is not installed -- cannot render the map")
             return None
 
-        # Prefer the full UMF geometry; the inline pmap details are a fallback
-        # that may carry room names without their outlines.
-        umf = next(iter(self.coordinator.pmap_umf.values()), None) or next(
-            iter(self.coordinator.pmap_details.values()), None
-        )
+        umf = self.coordinator.primary_umf
+        body = map_render.first_map(umf) if umf else None
+        if body is not None:
+            parsed = map_render.parse_map(body)
+            image = map_render.render(parsed, self.coordinator.position)
+            if image:
+                return image
+
+        # Older or unknown shapes: heuristic walk of the inline details.
+        umf = umf or next(iter(self.coordinator.pmap_details.values()), None)
         if not umf:
             return None
 

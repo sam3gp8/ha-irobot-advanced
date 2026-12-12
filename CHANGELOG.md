@@ -17,6 +17,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Replace heuristic UMF layer parsing once enough map samples are available.
 
+## [0.7.2] — 2026-12-12
+
+### Fixed
+
+- **Lost control after the robot's local login is refused.** When the robot
+  answers "bad username or password" (rc=4) or "not authorized" (rc=5), the
+  integration now checks why on its own, at most every 10 minutes: it looks for
+  the robot on the LAN by its BLID (in case its IP moved or now belongs to a
+  different robot) and logs in to the iRobot cloud for the robot's current
+  local password. If either changed, it saves the new value and reloads. The
+  outcome (booleans only) is in diagnostics under `local.auth_recovery`.
+
+### Changed
+
+- **Map drawn from the real UMF structure.** Rooms are filled and labelled
+  with their names, with walls, doors, keep-out zones, clean zones, the dock
+  and the live robot position. Geometry is resolved through the map's shared
+  point table, as the j9 diagnostics showed.
+- The UMF fetch falls back to the map's user and robot versions when the
+  active version returns 404.
+- The cloud's pre-rendered map is no longer retried after it answers with a
+  client error (it returned 400 for every map on a j9).
+- The map camera exposes the drawn map's name as `map_name`.
+
 ## [0.7.1] — 2026-12-12
 
 ### Added
