@@ -17,6 +17,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Replace heuristic UMF layer parsing once enough map samples are available.
 
+## [0.7.4] — 2026-12-12
+
+### Fixed
+
+- **Repeated iRobot account logins ("auth thrashing").** Any 403 from the
+  cloud threw the session credentials away, so the next request logged in to
+  the account from scratch. Several map and observed-map paths answer 403 for
+  ordinary "not allowed here" reasons, so a single refresh could log in again
+  and again. Now only a 401, or a 403 that says the token expired or is
+  invalid, drops the credentials. As a safety net, credentials less than two
+  minutes old are reused instead of logging in again.
+
+### Added
+
+- Diagnostics `cloud` section: `login_count`, `last_login`, `denied_count`
+  and `last_denied` (status, method and path, with the BLID masked).
+
 ## [0.7.3] — 2026-12-12
 
 ### Fixed
