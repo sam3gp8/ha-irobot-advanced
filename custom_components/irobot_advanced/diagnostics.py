@@ -98,6 +98,11 @@ async def async_get_config_entry_diagnostics(
                 coordinator.pmap_details.values(), "zones"
             ),
             "mission_timeline_keys": _first_timeline_keys(coordinator.missions),
+            # Obstacle-avoidance summary per mission. The app's obstacle photos
+            # are tied to missions, so this is the next lead after omaps came
+            # back empty. Strings are reduced to their length so no URLs or ids
+            # leave the dump; numbers and booleans are kept.
+            "odoa_feats_samples": _odoa_samples(coordinator.missions),
             "omap_keys": _omap_shape(coordinator),
             # Service names the robot advertises. Keys only -- the values can
             # carry deployment/account identifiers and stay redacted.
@@ -279,3 +284,31 @@ def _first_timeline_keys(missions: Any) -> list[str]:
         if isinstance(timeline, dict):
             return sorted(timeline.keys())
     return []
+
+
+def _odoa_samples(missions: Any) -> list[Any]:
+    """Structure of ``odoaFeats`` on the most recent missions that carry it."""
+    out: list[Any] = []
+    for mission in missions or []:
+        feats = mission.get("odoaFeats") if isinstance(mission, dict) else None
+        if feats:
+            out.append(_value_shape(feats))
+        if len(out) >= 3:
+            break
+    return out
+
+
+def _value_shape(value: Any, depth: int = 0) -> Any:
+    """Keep the structure, numbers and booleans; hide strings and deep nesting."""
+    if depth > 4:
+        return "..."
+    if isinstance(value, dict):
+        return {k: _value_shape(v, depth + 1) for k, v in list(value.items())[:40]}
+    if isinstance(value, list):
+        shaped = [_value_shape(v, depth + 1) for v in value[:5]]
+        if len(value) > 5:
+            shaped.append(f"... {len(value) - 5} more")
+        return shaped
+    if isinstance(value, str):
+        return f"str({len(value)})"
+    return value
