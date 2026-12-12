@@ -91,6 +91,13 @@ class IRobotCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.position: dict[str, Any] = {}
         self.pmaps: list[dict[str, Any]] = []
         self.pmap_details: dict[str, dict[str, Any]] = {}
+        # Full UMF geometry per map, keyed by pmap id. Fetched separately from
+        # ``active_pmapv_details`` (which carries room names but, as far as we
+        # know, not their outlines) and only again when the active version
+        # changes, since the payload is large.
+        self.pmap_umf: dict[str, dict[str, Any]] = {}
+        self._pmap_umf_version: dict[str, str] = {}
+        self.pmap_umf_status: dict[str, str] = {}
         self.missions: list[dict[str, Any]] = []
         self.obstacles: list[dict[str, Any]] = []
         self.cloud_error: str | None = None
@@ -156,14 +163,10 @@ class IRobotCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 or pmap.get("robot_pmapv_id")
                 or pmap.get("user_pmapv_id")
             )
-            if not detail and version:
-                try:
-                    detail = await self.cloud.async_get_pmap_umf(
-                        self.blid, pmap_id, version
-                    )
-                except Exception as err:
-                    _LOGGER.debug("pmap detail fetch failed for %s: %s", pmap_id, err)
-                    detail = None
+            if version:
+                await self._async_refresh_umf(pmap_id, str(version))
+            if not detail:
+                detail = self.pmap_umf.get(pmap_id)
             if detail:
                 self.pmap_details[pmap_id] = detail
 
@@ -173,6 +176,24 @@ class IRobotCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._last_omap_spatial = getattr(
             self.cloud, "last_omap_spatial", None
         )
+
+    async def _async_refresh_umf(self, pmap_id: str, version: str) -> None:
+        """Fetch the map's UMF geometry when its active version has changed."""
+        assert self.cloud is not None
+        if self._pmap_umf_version.get(pmap_id) == version and pmap_id in self.pmap_umf:
+            return
+        try:
+            umf = await self.cloud.async_get_pmap_umf(self.blid, pmap_id, version)
+        except Exception as err:  # keep the rest of the refresh going
+            self.pmap_umf_status[pmap_id] = f"error: {type(err).__name__}: {err}"[:200]
+            _LOGGER.debug("UMF fetch failed for %s: %s", pmap_id, err)
+            return
+        if isinstance(umf, dict) and umf:
+            self.pmap_umf[pmap_id] = umf
+            self._pmap_umf_version[pmap_id] = version
+            self.pmap_umf_status[pmap_id] = "ok"
+        else:
+            self.pmap_umf_status[pmap_id] = f"empty ({type(umf).__name__})"
 
     async def async_refresh_maps(self) -> None:
         if self.cloud is None:
