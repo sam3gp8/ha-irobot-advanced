@@ -188,6 +188,7 @@ class RoombaLocalClient:
         port: int = DEFAULT_PORT,
         on_state: Callable[[dict[str, Any]], None] | None = None,
         on_position: Callable[[dict[str, Any]], None] | None = None,
+        on_auth_failed: Callable[[int], None] | None = None,
     ) -> None:
         self.host = host
         self.port = port
@@ -195,6 +196,9 @@ class RoombaLocalClient:
         self._password = password
         self._on_state = on_state
         self._on_position = on_position
+        self._on_auth_failed = on_auth_failed
+        self._auth_failed_reported = False
+        self.last_refusal: int | None = None
 
         self.state: dict[str, Any] = {}
         self.connected = False
@@ -244,8 +248,16 @@ class RoombaLocalClient:
             _LOGGER.error(
                 "%s: local MQTT refused (rc=%s: %s)%s", self.blid, rc, reason, hint
             )
+            self.last_refusal = rc
+            # Wrong credentials: tell the coordinator once per failure streak so
+            # it can look up the current password / address and heal itself.
+            if rc in (4, 5) and not self._auth_failed_reported:
+                self._auth_failed_reported = True
+                self._dispatch(self._on_auth_failed, rc)
             return
         self.connected = True
+        self.last_refusal = None
+        self._auth_failed_reported = False
         client.subscribe("#", qos=0)
         _LOGGER.debug("%s: local MQTT connected", self.blid)
 

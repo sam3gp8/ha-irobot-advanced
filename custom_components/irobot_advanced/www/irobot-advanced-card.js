@@ -83,6 +83,14 @@ const STYLES = `
   .stat b { font-size: 1.05rem; font-weight: 500; }
 
   .map { width: 100%; border-radius: 8px; display: block; background: var(--secondary-background-color); }
+  svg.map { height: auto; }
+  svg.map .room { fill: transparent; stroke: transparent; stroke-width: 3; cursor: pointer; }
+  svg.map .room:hover { fill: rgba(255,255,255,.14); stroke: rgba(255,255,255,.5); }
+  svg.map .room.sel { fill: var(--primary-color, #03a9f4); fill-opacity: .42; stroke: var(--primary-color, #03a9f4); stroke-opacity: 1; }
+  svg.map .order { fill: var(--text-primary-color, #fff); font: 600 22px sans-serif;
+                   text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+  svg.map .badge { fill: var(--primary-color, #03a9f4); pointer-events: none; }
+  .hint { font-size: .8rem; color: var(--secondary-text-color); margin: 8px 0 0; }
 
   .obs { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
   .obs figure { margin: 0; border-radius: 8px; overflow: hidden; background: var(--secondary-background-color); }
@@ -125,6 +133,12 @@ function fmtDuration(mins) {
   return h ? `${h}h ${Math.round(n % 60)}m` : `${Math.round(n)}m`;
 }
 
+function esc(text) {
+  return String(text ?? "").replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[c]);
+}
+
 function titleCase(text) {
   if (!text) return "";
   return String(text).replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
@@ -137,6 +151,8 @@ class IRobotAdvancedCard extends HTMLElement {
     super();
     this.attachShadow({ mode: "open" });
     this._tab = "control";
+    this._selected = [];   // region ids picked on the map, in tap order
+    this._selectedPmap = null;
     this._cacheBust = Date.now();
     this._built = false;
   }
@@ -209,10 +225,14 @@ class IRobotAdvancedCard extends HTMLElement {
   connectedCallback() {
     // Nudge the map to refresh while the card is on screen.
     this._timer = setInterval(() => {
-      if (this._tab === "map") {
-        this._cacheBust = Date.now();
-        this._render();
-      }
+      if (this._tab !== "map") return;
+      this._cacheBust = Date.now();
+      // Swap only the picture so the room overlay (and a tap in progress)
+      // is not rebuilt every ten seconds.
+      const img = this.shadowRoot.querySelector("svg.map image");
+      const src = this._mapSrc();
+      if (img && src) img.setAttribute("href", src);
+      else this._render();
     }, 10000);
   }
 
@@ -415,30 +435,93 @@ class IRobotAdvancedCard extends HTMLElement {
     `;
   }
 
-  _map() {
+  _mapCamera() {
     const cameraId = this._find(this._vacId, "camera", "_map");
-    const camera = cameraId && this._hass.states[cameraId];
-    if (!camera || !camera.attributes.entity_picture) {
+    return cameraId && this._hass.states[cameraId];
+  }
+
+  _mapSrc() {
+    const camera = this._mapCamera();
+    const pic = camera?.attributes?.entity_picture;
+    if (!pic) return null;
+    return `${pic}${pic.includes("?") ? "&" : "?"}_=${this._cacheBust}`;
+  }
+
+  _map() {
+    const camera = this._mapCamera();
+    const src = this._mapSrc();
+    if (!camera || !src) {
       return `<div class="empty">No map available yet.</div>`;
     }
+    const attrs = camera.attributes;
+    const rooms = attrs.rooms || [];
+    const [w, h] = attrs.image_size || [900, 900];
     const position = this._vac.attributes.position;
-    const src = `${camera.attributes.entity_picture}${
-      camera.attributes.entity_picture.includes("?") ? "&" : "?"
-    }_=${this._cacheBust}`;
+
+    // A different map means different room ids: drop a stale selection.
+    if (attrs.pmap_id !== this._selectedPmap) {
+      this._selected = [];
+      this._selectedPmap = attrs.pmap_id;
+    }
+    const known = new Set(rooms.map((r) => r.region_id));
+    this._selected = this._selected.filter((id) => known.has(id));
+
+    const stats = `
+      <div class="grid2" style="margin-top:12px">
+        <div class="stat"><span>Map</span><b>${esc(attrs.map_name) || "—"}</b></div>
+        <div class="stat"><span>Rooms</span><b>${rooms.length}</b></div>
+        <div class="stat"><span>Position</span><b>${
+          position && position.x != null
+            ? `${Math.round(position.x)}, ${Math.round(position.y)}`
+            : "unknown"
+        }</b></div>
+      </div>`;
+
+    if (!rooms.length) {
+      return `<img class="map" src="${src}" alt="Robot map">${stats}`;
+    }
+
+    const shapes = rooms
+      .map((room) => {
+        const points = (room.outline_px || []).map((p) => p.join(",")).join(" ");
+        const sel = this._selected.includes(room.region_id);
+        return `<polygon class="room${sel ? " sel" : ""}" data-map-room="${esc(room.region_id)}"
+                  points="${points}"><title>${esc(room.name || `Room ${room.region_id}`)}</title></polygon>`;
+      })
+      .join("");
+
+    // Numbered badges show the order rooms will be cleaned in.
+    const badges = this._selected
+      .map((id, index) => {
+        const room = rooms.find((r) => r.region_id === id);
+        const [x, y] = room?.label_px || [0, 0];
+        const by = y - 30;
+        return `<circle class="badge" cx="${x}" cy="${by}" r="15"></circle>
+                <text class="order" x="${x}" y="${by}">${index + 1}</text>`;
+      })
+      .join("");
+
+    const names = this._selected
+      .map((id) => rooms.find((r) => r.region_id === id))
+      .map((room) => esc(room?.name || `Room ${room?.region_id}`));
+    const count = this._selected.length;
 
     return `
-      <img class="map" src="${src}" alt="Robot map">
-      <div class="grid2" style="margin-top:12px">
-        <div class="stat"><span>Maps stored</span><b>${
-          (this._vac.attributes.maps || []).length
-        }</b></div>
-        <div class="stat"><span>Rooms</span><b>${
-          (this._vac.attributes.regions || []).length
-        }</b></div>
-        <div class="stat"><span>Position</span><b>${
-          position ? `${Math.round(position.x)}, ${Math.round(position.y)}` : "unknown"
-        }</b></div>
+      <svg class="map" viewBox="0 0 ${w} ${h}" role="img" aria-label="Robot map">
+        <image href="${src}" x="0" y="0" width="${w}" height="${h}"></image>
+        ${shapes}
+        ${badges}
+      </svg>
+      <div class="row" style="margin-top:12px">
+        <button class="act primary" data-clean-selected ${count ? "" : "disabled"}>${
+          count ? `Clean ${count} room${count > 1 ? "s" : ""}` : "Tap rooms to select"
+        }</button>
+        <button class="act" data-clear-selected ${count ? "" : "disabled"}>Clear</button>
       </div>
+      <p class="hint">${
+        count ? `Order: ${names.join(" → ")}` : "Tap a room on the map to add it. Tap again to remove it."
+      }</p>
+      ${stats}
     `;
   }
 
@@ -537,6 +620,34 @@ class IRobotAdvancedCard extends HTMLElement {
         entity_id: this._vacId,
         fan_speed: speedButton.dataset.speed,
       });
+      return;
+    }
+
+    const mapRoom = target.closest("[data-map-room]");
+    if (mapRoom) {
+      const id = mapRoom.dataset.mapRoom;
+      const at = this._selected.indexOf(id);
+      if (at >= 0) this._selected.splice(at, 1);
+      else this._selected.push(id);
+      this._render();
+      return;
+    }
+
+    if (target.closest("button[data-clear-selected]")) {
+      this._selected = [];
+      this._render();
+      return;
+    }
+
+    if (target.closest("button[data-clean-selected]")) {
+      if (!this._selected.length) return;
+      this._hass.callService(DOMAIN, "clean_rooms", {
+        entity_id: this._vacId,
+        regions: [...this._selected],
+        pmap_id: this._selectedPmap,
+      });
+      this._selected = [];
+      this._render();
       return;
     }
 
