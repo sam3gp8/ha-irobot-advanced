@@ -303,6 +303,17 @@ on its own. In Home Assistant the realistic shape is: a small WebRTC→RTSP brid
 feeding `go2rtc`, which HA already ships. The integration below stubs the entity
 and the plumbing; the missing piece is now only the KVS control-plane calls, not the credentials.
 
+**Verified on a live j9 (sku j955020, firmware 24.29.1, 0.7.2 diagnostics):**
+the AWS credentials from the `/v2/login` chain are explicitly refused by KVS
+(`not authorized to perform: kinesisvideo:ListSignalingChannels` /
+`DescribeSignalingChannel`, HTTP 403). The shadow still carries
+`streamingVideoStatus` (value `null`). So the login role is not the viewer
+role: the app must have obtained KVS viewer access (scoped credentials or a
+presigned signalling URL) from a separate iRobot endpoint. That endpoint is not
+in the REST inventory above. The feature (Remote Check-In) was an iOS-only,
+US-only beta, so the Android binaries this document was built from may never
+have called it.
+
 ## 9. Robot state schema
 
 172 field names recovered from `core::RoombaSchemaField`. The ones worth wiring:

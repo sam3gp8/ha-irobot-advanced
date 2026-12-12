@@ -17,6 +17,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Replace heuristic UMF layer parsing once enough map samples are available.
 
+## [0.7.5] — 2026-12-12
+
+### Added
+
+- **`shapes.odoa_feats_samples` in diagnostics.** The obstacle-avoidance
+  summary (`odoaFeats`) from up to three recent missions, with every string
+  reduced to its length so no URLs or ids leave the dump. Observed maps
+  (`omaps`) came back empty on a live j9, so obstacle photos are now being
+  traced through mission data instead.
+
+### Notes
+
+- **Live view finding (j9, firmware 24.29.1).** The diagnostics probe shows
+  the account's AWS credentials are refused by Kinesis Video
+  (`kinesisvideo:ListSignalingChannels` and `DescribeSignalingChannel` both 403,
+  not authorised). The robot still reports a `streamingVideoStatus` field, but
+  the login role has no KVS permissions. The app must therefore have received
+  viewer access from a separate iRobot endpoint, which isn't in the recovered
+  REST inventory and was likely retired along with Remote Check-In. Live video
+  is blocked until that endpoint is found.
 ## [0.7.4] — 2026-12-12
 
 ### Fixed
