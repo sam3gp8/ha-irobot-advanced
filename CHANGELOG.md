@@ -17,6 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Replace heuristic UMF layer parsing once enough map samples are available.
 
+## [0.7.6] — 2026-12-12
+
+### Added
+
+- Spanish translation (`translations/es.json`) covering the config and options
+  flows, every entity name, and all service descriptions (#5).
+
 ## [0.7.5] — 2026-12-12
 
 ### Added
