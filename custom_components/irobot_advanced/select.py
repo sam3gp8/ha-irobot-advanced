@@ -49,7 +49,5 @@ class IRobotRoomSelect(IRobotEntity, SelectEntity):
         if not match:
             return
         self._current = option
-        self.coordinator.local.clean_regions(
-            match["pmap_id"], [{"region_id": match["region_id"], "type": "rid"}]
-        )
+        await self.coordinator.async_clean_rooms(match["pmap_id"], [match["region_id"]])
         self.async_write_ha_state()

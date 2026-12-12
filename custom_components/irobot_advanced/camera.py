@@ -294,6 +294,7 @@ class IRobotLiveCamera(IRobotEntity, Camera):
         IRobotEntity.__init__(self, coordinator, "live")
         Camera.__init__(self)
         self._config: dict[str, Any] | None = None
+        self._warned_unavailable = False
 
     @property
     def available(self) -> bool:
@@ -347,15 +348,21 @@ class IRobotLiveCamera(IRobotEntity, Camera):
         session = self.coordinator.live_view
         if session is None:
             return None
-        if not session.is_streaming(self.coordinator.reported):
-            await self.async_turn_on()
+        # Resolve the KVS source first and only wake the camera when there is
+        # something to view. Waking first wrote to the robot on every call
+        # Home Assistant makes here, even when the account can't reach KVS.
         source = await session.async_get_stream_source()
         if source is None:
-            _LOGGER.warning(
-                "Live view for %s is unavailable; download diagnostics and "
-                "check the live_view section for the reason",
-                self.coordinator.robot_name,
-            )
+            if not self._warned_unavailable:
+                self._warned_unavailable = True
+                _LOGGER.warning(
+                    "Live view for %s is unavailable; download diagnostics and "
+                    "check the live_view section for the reason",
+                    self.coordinator.robot_name,
+                )
+            return None
+        if not session.is_streaming(self.coordinator.reported):
+            await self.async_turn_on()
         return source
 
     async def async_camera_image(

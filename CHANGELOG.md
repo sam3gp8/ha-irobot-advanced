@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Replace heuristic UMF layer parsing once enough map samples are available.
 
-## [0.7.3] — 2026-12-12
+## [0.7.5] — 2026-12-12
 
 ### Added
 
@@ -37,6 +37,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   viewer access from a separate iRobot endpoint, which isn't in the recovered
   REST inventory and was likely retired along with Remote Check-In. Live video
   is blocked until that endpoint is found.
+## [0.7.4] — 2026-12-12
+
+### Fixed
+
+- **Repeated iRobot account logins ("auth thrashing").** Any 403 from the
+  cloud threw the session credentials away, so the next request logged in to
+  the account from scratch. Several map and observed-map paths answer 403 for
+  ordinary "not allowed here" reasons, so a single refresh could log in again
+  and again. Now only a 401, or a 403 that says the token expired or is
+  invalid, drops the credentials. As a safety net, credentials less than two
+  minutes old are reused instead of logging in again.
+
+### Added
+
+- Diagnostics `cloud` section: `login_count`, `last_login`, `denied_count`
+  and `last_denied` (status, method and path, with the BLID masked).
+
+## [0.7.3] — 2026-12-12
+
+### Fixed
+
+- **Room cleans that the robot ignored.** A room clean now names the map
+  version the robot itself reports (`pmaps: [{id: version}]`) instead of the
+  cloud's, and if the robot is still holding an earlier mission (for example
+  `cycle: clean` / `phase: charge` after a Dock press) it is sent `stop` first,
+  since a new `start` is ignored while that mission stays open. The room
+  select entity uses the same path.
+- Rooms and the room map only come from maps the robot actually holds. The
+  cloud kept two old maps (3 listed, 1 on the robot), whose rooms can't be
+  cleaned.
+- **The browser kept running the old card after an update.** The card URL now
+  carries the integration version, so a new release loads the new card.
+- The live camera no longer writes to the robot each time Home Assistant asks
+  for its stream when the account can't reach the video service. The
+  "live view unavailable" warning is logged once instead of on every request.
+
+### Added
+
+- Diagnostics `local` section: the last 15 commands sent (`sent_commands`),
+  the robot's own `lastCommand`, and the maps it holds (`robot_pmaps`).
 
 ## [0.7.2] — 2026-12-12
 

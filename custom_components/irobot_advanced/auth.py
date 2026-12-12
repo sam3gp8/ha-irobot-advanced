@@ -47,6 +47,7 @@ from .sigv4 import SigV4Credentials
 _LOGGER = logging.getLogger(__name__)
 
 DEFAULT_CREDENTIAL_TTL = timedelta(minutes=55)
+MIN_RELOGIN_INTERVAL = timedelta(minutes=2)
 REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=30)
 
 
@@ -87,6 +88,12 @@ class IRobotAuth:
         self.gigya_datacenter: str | None = None
 
         self.credentials: SigV4Credentials | None = None
+        # Counters for diagnostics, so a login loop is visible.
+        self.login_count = 0
+        self._last_credentials: SigV4Credentials | None = None
+        self.last_login: datetime | None = None
+        self.denied_count = 0
+        self.last_denied: str | None = None
         self.robots: dict[str, Any] = {}
         self.user_info: dict[str, Any] = {}
 
@@ -204,6 +211,8 @@ class IRobotAuth:
         if self.gigya_api_key is None:
             await self.async_discover()
 
+        self.login_count += 1
+        self.last_login = datetime.now(UTC)
         gigya = await self._async_gigya_login()
         response = await self._async_irobot_login(gigya)
 
@@ -217,6 +226,7 @@ class IRobotAuth:
             )
         except KeyError as err:
             raise IRobotAuthError(f"Login response missing {err}") from err
+        self._last_credentials = self.credentials
 
         self.robots = _normalise_robots(response.get("robots"))
         self.user_info = {
@@ -231,6 +241,17 @@ class IRobotAuth:
 
     async def async_valid_credentials(self) -> SigV4Credentials:
         """Return live credentials, re-logging in if they have aged out."""
+        if (
+            self.credentials is None
+            and self._last_credentials is not None
+            and not self._last_credentials.is_expired()
+            and self.last_login is not None
+            and datetime.now(UTC) - self.last_login < MIN_RELOGIN_INTERVAL
+        ):
+            # Something dropped credentials we got moments ago. Reuse them
+            # rather than log in to the account again; a real revocation will
+            # still be retried once the interval has passed.
+            self.credentials = self._last_credentials
         if self.credentials is None or self.credentials.is_expired():
             await self.async_login()
         assert self.credentials is not None

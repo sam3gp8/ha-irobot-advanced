@@ -59,6 +59,12 @@ async def async_get_config_entry_diagnostics(
             "state": async_redact_data(coordinator.reported, REDACT_STATE),
             "position": coordinator.position,
             "last_refusal": coordinator.local.last_refusal,
+            # What we sent, next to what the robot says it last received.
+            "sent_commands": coordinator.local.sent,
+            "robot_last_command": async_redact_data(
+                coordinator.reported.get("lastCommand") or {}, REDACT_STATE
+            ),
+            "robot_pmaps": coordinator.reported.get("pmaps"),
             # Result of the automatic BLID/password/IP check after a refused
             # login. Booleans and counts only.
             "auth_recovery": coordinator.local_recovery,
@@ -68,6 +74,18 @@ async def async_get_config_entry_diagnostics(
             "error": coordinator.cloud_error,
             "region": coordinator.auth.region if coordinator.auth else None,
             "api_stage": coordinator.auth.api_stage if coordinator.auth else None,
+            # Full account logins since Home Assistant started. More than a
+            # handful an hour means something keeps throwing credentials away.
+            "login_count": coordinator.auth.login_count if coordinator.auth else None,
+            "last_login": (
+                coordinator.auth.last_login.isoformat()
+                if coordinator.auth and coordinator.auth.last_login
+                else None
+            ),
+            "denied_count": coordinator.auth.denied_count if coordinator.auth else None,
+            "last_denied": _strip_ids(coordinator.auth.last_denied, coordinator)
+            if coordinator.auth
+            else None,
             "pmap_count": len(coordinator.pmaps),
             "region_count": len(coordinator.regions),
             "mission_count": len(coordinator.missions),
@@ -119,6 +137,12 @@ async def _live_view_probe(coordinator: IRobotCoordinator) -> dict[str, Any]:
     except Exception as err:  # diagnostics must not raise
         return {"enabled": True, "error": type(err).__name__}
     return {"enabled": True, **probe}
+
+
+def _strip_ids(text: str | None, coordinator: IRobotCoordinator) -> str | None:
+    if not text:
+        return text
+    return text.replace(coordinator.blid, "<blid>")
 
 
 async def _map_probe(coordinator: IRobotCoordinator) -> dict[str, Any]:
