@@ -183,18 +183,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
             if not pmap_id:
                 _LOGGER.error("No pmap_id known -- enable cloud access or pass one")
                 continue
-            regions = [
-                {"region_id": str(rid), "type": "rid"} for rid in call.data["regions"]
-            ]
-            # The app sends the map's user version with room cleans; robots
-            # with several maps can ignore a command without it.
-            pmap = next(
-                (p for p in coordinator.pmaps if (p.get("pmap_id") or p.get("id")) == pmap_id),
-                {},
-            )
-            coordinator.local.clean_regions(
-                pmap_id, regions, user_pmapv_id=pmap.get("user_pmapv_id")
-            )
+            await coordinator.async_clean_rooms(pmap_id, list(call.data["regions"]))
 
     async def _set_schedule(call: ServiceCall) -> None:
         slots = [

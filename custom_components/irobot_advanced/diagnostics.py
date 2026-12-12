@@ -59,6 +59,12 @@ async def async_get_config_entry_diagnostics(
             "state": async_redact_data(coordinator.reported, REDACT_STATE),
             "position": coordinator.position,
             "last_refusal": coordinator.local.last_refusal,
+            # What we sent, next to what the robot says it last received.
+            "sent_commands": coordinator.local.sent,
+            "robot_last_command": async_redact_data(
+                coordinator.reported.get("lastCommand") or {}, REDACT_STATE
+            ),
+            "robot_pmaps": coordinator.reported.get("pmaps"),
             # Result of the automatic BLID/password/IP check after a refused
             # login. Booleans and counts only.
             "auth_recovery": coordinator.local_recovery,

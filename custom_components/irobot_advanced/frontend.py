@@ -9,6 +9,7 @@ also makes it selectable in the Lovelace card picker.
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 from pathlib import Path
 
@@ -58,12 +59,17 @@ async def _async_register_frontend(hass: HomeAssistant) -> None:
     # Static path + extra-JS URL: register at most once per process. aiohttp
     # keeps the GET route even after the integration is unloaded, so a second
     # attempt after a reload/reinstall would raise a RuntimeError.
+    # The version query makes browsers fetch the new card after an update
+    # instead of running a cached copy of the old one.
+    version = await hass.async_add_executor_job(_manifest_version)
+    module_url = f"{CARD_URL}?v={version}"
+
     if not hass.data.get(_STATIC_REGISTERED):
         await hass.http.async_register_static_paths(
             [StaticPathConfig(CARD_URL, str(source), cache_headers=False)]
         )
         # Makes <irobot-advanced-card> available to dashboards and the picker.
-        frontend.add_extra_js_url(hass, CARD_URL)
+        frontend.add_extra_js_url(hass, module_url)
         hass.data[_STATIC_REGISTERED] = True
 
     # The panel can be removed (see async_remove_frontend) and re-added, so
@@ -73,7 +79,7 @@ async def _async_register_frontend(hass: HomeAssistant) -> None:
             hass,
             frontend_url_path=PANEL_URL_PATH,
             webcomponent_name="irobot-advanced-panel",
-            module_url=CARD_URL,
+            module_url=module_url,
             sidebar_title="iRobot",
             sidebar_icon="mdi:robot-vacuum",
             require_admin=False,
@@ -81,6 +87,14 @@ async def _async_register_frontend(hass: HomeAssistant) -> None:
         )
 
     _LOGGER.debug("Frontend card and panel registered at %s", CARD_URL)
+
+
+def _manifest_version() -> str:
+    try:
+        manifest = json.loads((Path(__file__).parent / "manifest.json").read_text())
+        return str(manifest.get("version", "0"))
+    except (OSError, ValueError):
+        return "0"
 
 
 def async_remove_frontend(hass: HomeAssistant) -> None:
