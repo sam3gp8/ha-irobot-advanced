@@ -60,7 +60,10 @@ class IRobotMapCamera(IRobotEntity, Camera):
 
     @property
     def available(self) -> bool:
-        return bool(self.coordinator.pmap_details) or self.coordinator.local.connected
+        return (
+            bool(self.coordinator.pmap_details or self.coordinator.pmap_umf)
+            or self.coordinator.local.connected
+        )
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -98,7 +101,11 @@ class IRobotMapCamera(IRobotEntity, Camera):
             _LOGGER.warning("Pillow is not installed -- cannot render the map")
             return None
 
-        umf = next(iter(self.coordinator.pmap_details.values()), None)
+        # Prefer the full UMF geometry; the inline pmap details are a fallback
+        # that may carry room names without their outlines.
+        umf = next(iter(self.coordinator.pmap_umf.values()), None) or next(
+            iter(self.coordinator.pmap_details.values()), None
+        )
         if not umf:
             return None
 

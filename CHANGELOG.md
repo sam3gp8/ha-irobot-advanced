@@ -17,6 +17,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Replace heuristic UMF layer parsing once enough map samples are available.
 
+## [0.7.1] — 2026-12-12
+
+### Added
+
+- **`map` section in the diagnostics download.** For each stored map it reports
+  whether the UMF geometry loaded, the structure of that geometry (field names
+  and types only, never room names, ids or coordinates), and whether the
+  cloud's pre-rendered map image works. This is groundwork for a room-level
+  map: it shows where room outlines live in the UMF on real robots.
+
+### Changed
+
+- The map's full UMF geometry is now fetched from the versioned `/umf` endpoint
+  even when the pmap list already carries inline details, and cached until the
+  map's active version changes. The local map render prefers it, since the
+  inline details carry room names but likely not their outlines.
+
 ## [0.7.0] — 2026-12-12
 
 ### Added

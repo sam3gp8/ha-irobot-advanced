@@ -72,6 +72,9 @@ async def async_get_config_entry_diagnostics(
         # How far the live-camera (KVS) viewer handshake gets on this account.
         # Secrets, ARNs and the BLID are stripped inside the probe.
         "live_view": await _live_view_probe(coordinator),
+        # Which map sources work on this account, and the structure (never the
+        # values) of the UMF geometry, so a room-level map can be drawn.
+        "map": await _map_probe(coordinator),
         # Shapes only -- useful for fixing the heuristic parsers without
         # anyone having to paste their map data into an issue. Goes one level
         # deeper into the structures we're still nailing down (region objects,
@@ -107,6 +110,72 @@ async def _live_view_probe(coordinator: IRobotCoordinator) -> dict[str, Any]:
     except Exception as err:  # diagnostics must not raise
         return {"enabled": True, "error": type(err).__name__}
     return {"enabled": True, **probe}
+
+
+async def _map_probe(coordinator: IRobotCoordinator) -> dict[str, Any]:
+    cloud = coordinator.cloud
+    if cloud is None:
+        return {"enabled": False}
+    maps: list[dict[str, Any]] = []
+    for index, pmap in enumerate(coordinator.pmaps):
+        pmap_id = pmap.get("pmap_id") or pmap.get("id")
+        entry: dict[str, Any] = {
+            "index": index,
+            "umf_status": coordinator.pmap_umf_status.get(pmap_id, "not fetched"),
+        }
+        umf = coordinator.pmap_umf.get(pmap_id)
+        if umf:
+            entry["umf_shape"] = _shape(umf)
+        if pmap_id:
+            entry["rendered"] = await _rendered_probe(cloud, pmap_id)
+        maps.append(entry)
+    return {"enabled": True, "maps": maps}
+
+
+async def _rendered_probe(cloud: Any, map_id: str) -> dict[str, Any]:
+    try:
+        image = await cloud.async_get_rendered_map(map_id)
+    except Exception as err:  # diagnostics must not raise
+        return {"ok": False, "error": f"{type(err).__name__}: {err}"[:200]}
+    if not isinstance(image, (bytes, bytearray)):
+        return {"ok": False, "error": f"unexpected {type(image).__name__}"}
+    kind = (
+        "png" if image[:8] == b"\x89PNG\r\n\x1a\n"
+        else "jpeg" if image[:3] == b"\xff\xd8\xff"
+        else "json" if image[:1] in (b"{", b"[")
+        else "unknown"
+    )
+    return {"ok": kind in ("png", "jpeg"), "bytes": len(image), "kind": kind}
+
+
+def _shape(node: Any, depth: int = 0) -> Any:
+    """Structure of a JSON value with every value replaced by its type.
+
+    Lists show their length and the shape of their first item; strings show
+    only their length, so room names and ids never leave the machine. Short
+    numeric pairs are kept as ``"num"`` too, which is enough to see where the
+    coordinate arrays are.
+    """
+    if depth > 8:
+        return "..."
+    if isinstance(node, dict):
+        return {
+            (str(k) if len(str(k)) <= 32 else f"<key {len(str(k))}>"): _shape(v, depth + 1)
+            for k, v in list(node.items())[:40]
+        }
+    if isinstance(node, list):
+        if not node:
+            return []
+        return {"list_len": len(node), "first": _shape(node[0], depth + 1)}
+    if isinstance(node, bool):
+        return "bool"
+    if isinstance(node, (int, float)):
+        return "num"
+    if isinstance(node, str):
+        return f"str[{len(node)}]"
+    if node is None:
+        return None
+    return type(node).__name__
 
 
 def _secret_values(entry: ConfigEntry) -> list[str]:
