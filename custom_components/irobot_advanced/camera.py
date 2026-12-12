@@ -15,7 +15,7 @@ import logging
 import math
 from typing import Any
 
-from homeassistant.components.camera import Camera
+from homeassistant.components.camera import Camera, CameraEntityFeature
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -227,25 +227,18 @@ class IRobotLiveCamera(IRobotEntity, Camera):
 
     The robot streams as a KVS *master*; Home Assistant is a *viewer*. The
     control-plane handshake (channel ARN, endpoints, ICE servers) is done by
-    :class:`~.live_view.LiveViewSession`. The actual media negotiation is the
-    KVS signalling exchange, which does not map onto Home Assistant's simple
-    offer/answer WebRTC provider -- the robot originates the offer over a
-    bidirectional WebSocket rather than answering one.
+    :class:`~.live_view.LiveViewSession`. The media leg is handed to go2rtc,
+    which Home Assistant bundles and which speaks KVS signalling natively:
+    ``stream_source`` returns a ``webrtc:...#format=kinesis`` URL, and Home
+    Assistant's go2rtc provider calls it afresh for every viewer, so the
+    short-lived presigned signalling URL is always current.
 
-    Bridging that cleanly needs a WebRTC peer in the backend (aiortc) or a
-    go2rtc source that speaks the KVS signalling protocol. Until one of those
-    is wired up, this entity:
-
-    * asks the robot to start/stop streaming (which works today), and
-    * exposes the resolved endpoints and ICE servers as attributes, so the
-      handshake can be driven by an external tool or a future backend peer.
-
-    It intentionally does not claim ``CameraEntityFeature.STREAM`` it cannot
-    yet honour; see ``async_get_live_config``.
+    Opening the stream first asks the robot to bring its camera up.
     """
 
     _attr_translation_key = "live"
     _attr_entity_registry_enabled_default = False
+    _attr_supported_features = CameraEntityFeature.STREAM | CameraEntityFeature.ON_OFF
 
     def __init__(self, coordinator: IRobotCoordinator) -> None:
         IRobotEntity.__init__(self, coordinator, "live")
@@ -299,8 +292,25 @@ class IRobotLiveCamera(IRobotEntity, Camera):
             self._config = config
         return config
 
+    async def stream_source(self) -> str | None:
+        """go2rtc source for the robot's KVS channel; wakes the camera first."""
+        session = self.coordinator.live_view
+        if session is None:
+            return None
+        if not session.is_streaming(self.coordinator.reported):
+            await self.async_turn_on()
+        source = await session.async_get_stream_source()
+        if source is None:
+            _LOGGER.warning(
+                "Live view for %s is unavailable; download diagnostics and "
+                "check the live_view section for the reason",
+                self.coordinator.robot_name,
+            )
+        return source
+
     async def async_camera_image(
         self, width: int | None = None, height: int | None = None
     ) -> bytes | None:
-        # No still-image path for the live stream; the map camera covers stills.
+        # Stills come from go2rtc's snapshot of the stream when it is running;
+        # there is no separate still endpoint on the robot.
         return None

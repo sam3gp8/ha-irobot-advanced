@@ -15,10 +15,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Planned
 
-- **Live camera media path (blocks 1.0).** Control plane is done; the remaining
-  work is a backend WebRTC peer (aiortc) or a go2rtc KVS-signalling source so
-  the stream actually plays. Until this lands the project stays on `0.x`.
 - Replace heuristic UMF layer parsing once enough map samples are available.
+
+## [0.7.0] — 2026-12-12
+
+### Added
+
+- **Live camera media path, via go2rtc.** The go2rtc server bundled with Home
+  Assistant already speaks Kinesis Video signalling (`webrtc:…#format=kinesis`),
+  so no backend WebRTC peer is needed. The live camera entity now advertises
+  streaming and returns that source from `stream_source`. Home Assistant asks
+  for it again on every new viewer, so the short-lived presigned signalling URL
+  is always fresh. Opening the stream first asks the robot to start its camera.
+- **`live_view` section in the diagnostics download.** It reports how far the
+  viewer handshake gets on your account: whether KVS accepts the account's
+  credentials, which signalling channels exist (names reduced to a shape, BLID
+  removed), whether the channel resolves, the ICE/TURN servers, and which
+  camera-related fields the robot reports. ARNs, account ids and the BLID are
+  stripped from error text.
+
+### Changed
+
+- The KVS STUN server is now passed as a list of URLs, which go2rtc requires.
+
+### Notes
+
+- **Not yet verified on a real robot.** Three assumptions are untested: the
+  camera is started by writing `streamingVideoStatus`, the signalling channel
+  is named after the BLID, and the account's AWS credentials may call KVS. The
+  new diagnostics section is built to confirm or correct each one. The project
+  stays on `0.x` until video is seen playing.
 
 ## [0.6.12] — 2026-09-29
 
