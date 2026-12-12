@@ -146,18 +146,10 @@ def render(parsed: dict[str, Any], position: dict[str, Any] | None = None) -> by
     """Draw a parsed map as PNG bytes."""
     from PIL import Image, ImageDraw
 
-    all_pts = [
-        p
-        for key in ("regions", "borders", "keepouts", "zones")
-        for item in parsed[key]
-        for ring in item["rings"]
-        for p in ring
-    ]
-    if not all_pts:
-        all_pts = [p for c in parsed["clouds"] for p in c["points"]]
-    if not all_pts:
+    fitted = fit(parsed)
+    if fitted is None:
         return None
-    transform, scale = _transform(all_pts)
+    transform, scale = fitted
 
     img = Image.new("RGB", (CANVAS, CANVAS), COLOR_BG)
     draw = ImageDraw.Draw(img, "RGBA")
@@ -234,17 +226,63 @@ def render(parsed: dict[str, Any], position: dict[str, Any] | None = None) -> by
     return buf.getvalue()
 
 
-def regions_with_outlines(parsed: dict[str, Any]) -> list[dict[str, Any]]:
-    """Rooms with their outline, for cards that draw their own map."""
-    return [
-        {
-            "region_id": r["id"],
-            "name": r.get("name"),
-            "region_type": r.get("region_type"),
-            "outline": [[round(x, 3), round(y, 3)] for x, y in max(r["rings"], key=len)],
-        }
-        for r in parsed["regions"]
+def fit(parsed: dict[str, Any]):
+    """Map-to-image transform shared by the render and the room overlay."""
+    all_pts = [
+        p
+        for key in ("regions", "borders", "keepouts", "zones")
+        for item in parsed[key]
+        for ring in item["rings"]
+        for p in ring
     ]
+    if not all_pts:
+        all_pts = [p for c in parsed["clouds"] for p in c["points"]]
+    if not all_pts:
+        return None
+    return _transform(all_pts)
+
+
+def rooms(parsed: dict[str, Any]) -> list[dict[str, Any]]:
+    """Rooms with outlines in map units and in image pixels.
+
+    The pixel outline lines up with :func:`render`'s image, so a card can lay
+    clickable shapes over the picture without doing any maths.
+    """
+    fitted = fit(parsed)
+    if fitted is None:
+        return []
+    transform, _ = fitted
+    out = []
+    for region in parsed["regions"]:
+        ring = max(region["rings"], key=len)
+        if len(ring) < 3:
+            continue
+        pixels = [transform(x, y) for x, y in ring]
+        cx, cy = _centroid(pixels)
+        out.append(
+            {
+                "region_id": region["id"],
+                "name": region.get("name"),
+                "region_type": region.get("region_type"),
+                "outline": [[round(x, 3), round(y, 3)] for x, y in ring],
+                "outline_px": [[round(x, 1), round(y, 1)] for x, y in pixels],
+                "label_px": [round(cx, 1), round(cy, 1)],
+            }
+        )
+    return out
+
+
+def calibration_points(parsed: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """Three map-to-pixel pairs, in the shape the Xiaomi Vacuum Map Card reads."""
+    fitted = fit(parsed)
+    if fitted is None:
+        return None
+    transform, _ = fitted
+    points = []
+    for x, y in ((0.0, 0.0), (1.0, 0.0), (0.0, 1.0)):
+        px, py = transform(x, y)
+        points.append({"vacuum": {"x": x, "y": y}, "map": {"x": round(px, 3), "y": round(py, 3)}})
+    return points
 
 
 # ----------------------------------------------------------------- helpers

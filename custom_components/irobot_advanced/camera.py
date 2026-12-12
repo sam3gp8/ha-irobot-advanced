@@ -53,6 +53,8 @@ class IRobotMapCamera(IRobotEntity, Camera):
     """Live map view."""
 
     _attr_translation_key = "map"
+    # Room outlines change only when the map does; keep them out of history.
+    _unrecorded_attributes = frozenset({"rooms", "calibration_points", "image_size"})
     _attr_entity_registry_enabled_default = True
 
     def __init__(self, coordinator: IRobotCoordinator) -> None:
@@ -60,6 +62,8 @@ class IRobotMapCamera(IRobotEntity, Camera):
         Camera.__init__(self)
         self._cached: bytes | None = None
         self._rendered_ok = True
+        self._parsed_for: dict[str, Any] | None = None
+        self._parsed_cache: dict[str, Any] | None = None
 
     @property
     def available(self) -> bool:
@@ -70,21 +74,44 @@ class IRobotMapCamera(IRobotEntity, Camera):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        umf = self.coordinator.primary_umf
-        body = map_render.first_map(umf) if umf else None
-        header = (body or {}).get("map_header") or {}
-        return {
+        attrs: dict[str, Any] = {
             "maps": len(self.coordinator.pmaps),
-            "map_name": header.get("name"),
             "position": self.coordinator.position or None,
         }
+        parsed = self._parsed()
+        if parsed is not None:
+            attrs["map_name"] = parsed.get("name")
+            attrs["pmap_id"] = self.coordinator.primary_pmap_id
+            attrs["image_size"] = [map_render.CANVAS, map_render.CANVAS]
+            attrs["rooms"] = map_render.rooms(parsed)
+            attrs["calibration_points"] = map_render.calibration_points(parsed)
+        return attrs
+
+    def _parsed(self) -> dict[str, Any] | None:
+        """Parsed primary map, cached per UMF document."""
+        umf = self.coordinator.primary_umf
+        if umf is None:
+            return None
+        if self._parsed_for is not umf:
+            body = map_render.first_map(umf)
+            self._parsed_cache = map_render.parse_map(body) if body else None
+            self._parsed_for = umf
+        return self._parsed_cache
 
     async def async_camera_image(
         self, width: int | None = None, height: int | None = None
     ) -> bytes | None:
-        # The cloud raster answered 400 on a j9 for every map (0.7.1
-        # diagnostics), so it is tried once and dropped after a client error.
-        if self._rendered_ok and self.coordinator.cloud is not None and self.coordinator.pmaps:
+        # Our own render of the UMF comes first: it lines up with the room
+        # overlay the card draws. The cloud raster answered 400 on a j9 for
+        # every map (0.7.1 diagnostics), so it is only a fallback, and dropped
+        # after a client error.
+        has_umf = self._parsed() is not None
+        if (
+            not has_umf
+            and self._rendered_ok
+            and self.coordinator.cloud is not None
+            and self.coordinator.pmaps
+        ):
             map_id = self.coordinator.pmaps[0].get("pmap_id") or self.coordinator.pmaps[0].get("id")
             if map_id:
                 try:
@@ -113,13 +140,12 @@ class IRobotMapCamera(IRobotEntity, Camera):
             _LOGGER.warning("Pillow is not installed -- cannot render the map")
             return None
 
-        umf = self.coordinator.primary_umf
-        body = map_render.first_map(umf) if umf else None
-        if body is not None:
-            parsed = map_render.parse_map(body)
+        parsed = self._parsed()
+        if parsed is not None:
             image = map_render.render(parsed, self.coordinator.position)
             if image:
                 return image
+        umf = self.coordinator.primary_umf
 
         # Older or unknown shapes: heuristic walk of the inline details.
         umf = umf or next(iter(self.coordinator.pmap_details.values()), None)

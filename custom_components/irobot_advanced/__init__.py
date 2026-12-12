@@ -186,7 +186,15 @@ def _async_register_services(hass: HomeAssistant) -> None:
             regions = [
                 {"region_id": str(rid), "type": "rid"} for rid in call.data["regions"]
             ]
-            coordinator.local.clean_regions(pmap_id, regions)
+            # The app sends the map's user version with room cleans; robots
+            # with several maps can ignore a command without it.
+            pmap = next(
+                (p for p in coordinator.pmaps if (p.get("pmap_id") or p.get("id")) == pmap_id),
+                {},
+            )
+            coordinator.local.clean_regions(
+                pmap_id, regions, user_pmapv_id=pmap.get("user_pmapv_id")
+            )
 
     async def _set_schedule(call: ServiceCall) -> None:
         slots = [

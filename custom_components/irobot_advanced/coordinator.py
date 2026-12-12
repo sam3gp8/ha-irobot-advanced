@@ -296,13 +296,18 @@ class IRobotCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.pmap_umf_status[pmap_id] = "error: " + "; ".join(errors)
 
     @property
-    def primary_umf(self) -> dict[str, Any] | None:
-        """UMF of the first map (in the cloud's order) whose geometry loaded."""
+    def primary_pmap_id(self) -> str | None:
+        """The first map (in the cloud's order) whose geometry loaded."""
         for pmap in self.pmaps:
-            umf = self.pmap_umf.get(pmap.get("pmap_id") or pmap.get("id"))
-            if umf:
-                return umf
+            pmap_id = pmap.get("pmap_id") or pmap.get("id")
+            if self.pmap_umf.get(pmap_id):
+                return pmap_id
         return None
+
+    @property
+    def primary_umf(self) -> dict[str, Any] | None:
+        pmap_id = self.primary_pmap_id
+        return self.pmap_umf.get(pmap_id) if pmap_id else None
 
     async def async_refresh_maps(self) -> None:
         if self.cloud is None:

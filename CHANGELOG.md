@@ -29,6 +29,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   local password. If either changed, it saves the new value and reloads. The
   outcome (booleans only) is in diagnostics under `local.auth_recovery`.
 
+### Added
+
+- **Interactive room map.** The card's Map tab lays clickable room shapes
+  over the map. Tap rooms to select them (numbered in cleaning order), then
+  press *Clean N rooms*. Tap a room again to drop it.
+- The map camera now carries `rooms` (outline in map units and in image
+  pixels, label position), `pmap_id`, `image_size` and `calibration_points`
+  (the shape the Xiaomi Vacuum Map Card reads). These are kept out of the
+  recorder.
+- `clean_rooms` sends the map's `user_pmapv_id` along with the rooms, as the
+  app does.
+
 ### Changed
 
 - **Map drawn from the real UMF structure.** Rooms are filled and labelled
@@ -37,8 +49,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   point table, as the j9 diagnostics showed.
 - The UMF fetch falls back to the map's user and robot versions when the
   active version returns 404.
-- The cloud's pre-rendered map is no longer retried after it answers with a
-  client error (it returned 400 for every map on a j9).
+- The map camera draws the map itself whenever the UMF loaded, so the picture
+  lines up with the room overlay. The cloud's pre-rendered map is only a
+  fallback and is not retried after a client error (it returned 400 for every
+  map on a j9).
 - The map camera exposes the drawn map's name as `map_name`.
 
 ## [0.7.1] — 2026-12-12
