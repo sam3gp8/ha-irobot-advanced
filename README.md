@@ -266,12 +266,14 @@ credentials. A live camera entity (disabled by default) turns the camera on and
 off, and the `get_live_view_config` service returns the resolved signalling
 endpoint and ICE servers.
 
-**Playback is not yet wired end-to-end.** KVS negotiates media over a
-bidirectional signalling WebSocket where the robot originates the offer, which
-doesn't fit Home Assistant's built-in offer/answer WebRTC path. Finishing it
-needs a backend WebRTC peer (aiortc) or a go2rtc source that speaks KVS
-signalling. Until then the handshake is fully resolved and exposed through the
-service, so the stream can be opened with an external WebRTC tool.
+**Playback goes through go2rtc**, which Home Assistant ships and which speaks
+Kinesis signalling natively. Enable the live camera entity and open it in any
+camera card; the integration hands go2rtc a fresh signalling URL each time.
+
+This path has **not yet been confirmed on a real robot.** If the stream does
+not start, download diagnostics and look at the `live_view` section: it shows
+whether your account can reach the camera's signalling channel and what the
+robot reports about its camera. Please attach it to an issue.
 
 ## How it works## How it works
 
@@ -323,7 +325,7 @@ quickest way to see what a given robot accepts.
 - **`cleanSchedule2`** (newer room-aware schedules) is read and exposed as an
   attribute, but writes use the legacy schedule format, which robots still
   accept.
-- **Live view is not implemented**, as described above.
+- **Live view is unverified on real hardware**, as described above.
 
 ## Versioning
 

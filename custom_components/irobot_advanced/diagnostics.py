@@ -69,6 +69,9 @@ async def async_get_config_entry_diagnostics(
             "mission_count": len(coordinator.missions),
             "obstacle_count": len(coordinator.obstacles),
         },
+        # How far the live-camera (KVS) viewer handshake gets on this account.
+        # Secrets, ARNs and the BLID are stripped inside the probe.
+        "live_view": await _live_view_probe(coordinator),
         # Shapes only -- useful for fixing the heuristic parsers without
         # anyone having to paste their map data into an issue. Goes one level
         # deeper into the structures we're still nailing down (region objects,
@@ -94,6 +97,16 @@ async def async_get_config_entry_diagnostics(
             "svc_endpoint_names": _svc_endpoint_names(coordinator),
         },
     }
+
+
+async def _live_view_probe(coordinator: IRobotCoordinator) -> dict[str, Any]:
+    if coordinator.live_view is None:
+        return {"enabled": False}
+    try:
+        probe = await coordinator.live_view.async_probe(coordinator.reported)
+    except Exception as err:  # diagnostics must not raise
+        return {"enabled": True, "error": type(err).__name__}
+    return {"enabled": True, **probe}
 
 
 def _secret_values(entry: ConfigEntry) -> list[str]:

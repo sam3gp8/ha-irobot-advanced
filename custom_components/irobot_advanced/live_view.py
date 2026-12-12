@@ -15,7 +15,9 @@ Viewer flow (all SigV4-signed against the account credentials from
 4. ``GetIceServerConfig`` on the HTTPS endpoint -> STUN/TURN servers.
 5. Hand the WSS endpoint (presigned) and ICE servers to go2rtc, which
    performs the SDP/ICE exchange and exposes an H.264 stream Home Assistant
-   can show as a camera.
+   can show as a camera. go2rtc (bundled with Home Assistant) speaks KVS
+   signalling natively through its ``webrtc:...#format=kinesis`` source, so
+   the camera entity only has to return that URL from ``stream_source``.
 
 The KVS control-plane calls are the standard public AWS API, so they are
 implemented directly here rather than reverse engineered. Everything is gated
@@ -27,6 +29,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -218,7 +221,7 @@ class LiveViewSession:
 
         # STUN is always the regional KVS endpoint.
         servers: list[dict[str, Any]] = [
-            {"urls": f"stun:stun.kinesisvideo.{region}.amazonaws.com:443"}
+            {"urls": [f"stun:stun.kinesisvideo.{region}.amazonaws.com:443"]}
         ]
 
         # TURN via GetIceServerConfig on the HTTPS data-plane endpoint.
@@ -297,3 +300,111 @@ class LiveViewSession:
             "region": self._endpoints.region,
             "ice_servers": ice.servers,
         }
+
+    async def async_get_stream_source(self) -> str | None:
+        """Return a go2rtc ``webrtc`` source URL for this robot's channel.
+
+        Format (go2rtc >= 1.6.1)::
+
+            webrtc:wss://...#format=kinesis#client_id=...#ice_servers=[...]
+
+        The presigned URL lives ~5 minutes, which is fine: Home Assistant's
+        go2rtc provider calls ``stream_source`` again on every new viewer.
+        """
+        config = await self.async_get_go2rtc_config()
+        if not config:
+            return None
+        ice = json.dumps(config["ice_servers"], separators=(",", ":"))
+        return (
+            f"webrtc:{config['url']}"
+            f"#format=kinesis#client_id={config['client_id']}#ice_servers={ice}"
+        )
+
+    # ------------------------------------------------------- diagnostics
+
+    async def async_probe(self, reported: dict[str, Any]) -> dict[str, Any]:
+        """Report how far the viewer handshake gets, without any secrets.
+
+        Used by the diagnostics download so one dump from a real robot shows
+        which of the unverified assumptions hold: that the account's AWS
+        credentials may call KVS, that the channel is named after the BLID,
+        and which camera-related fields the robot reports.
+        """
+        result: dict[str, Any] = {
+            "cloud_auth": self.ready,
+            "camera_shadow_fields": _camera_fields(reported),
+            "streaming": self.is_streaming(reported),
+            "channel_arn_in_shadow": self.channel_arn_from_shadow(reported)
+            is not None,
+        }
+        if self._auth is None:
+            return result
+
+        # Which channels can this account see at all? Names are reduced to a
+        # shape (BLID replaced) so the dump carries no identifiers.
+        try:
+            credentials = await self._auth.async_valid_credentials()
+            region = self._auth.region
+            listed = await self._kvs_post(
+                f"kinesisvideo.{region}.amazonaws.com",
+                "/listSignalingChannels",
+                {"MaxResults": 10},
+                credentials,
+                region,
+            )
+            names = [
+                str(c.get("ChannelName", ""))
+                for c in listed.get("ChannelInfoList", [])
+            ]
+            result["list_channels"] = {
+                "ok": True,
+                "count": len(names),
+                "name_shapes": [self._redact(n) for n in names],
+            }
+        except LiveViewUnavailableError as err:
+            result["list_channels"] = {"ok": False, "error": self._redact(str(err))}
+        except Exception as err:  # diagnostics must not raise
+            result["list_channels"] = {"ok": False, "error": type(err).__name__}
+
+        try:
+            endpoints = await self.async_describe_channel()
+            ice = await self.async_get_ice_servers()
+            result["describe_channel"] = {
+                "ok": True,
+                "region": endpoints.region,
+                "ice_server_count": len(ice.servers),
+                "has_turn": any(
+                    "turn" in str(s.get("urls")) for s in ice.servers
+                ),
+            }
+        except LiveViewUnavailableError as err:
+            result["describe_channel"] = {
+                "ok": False,
+                "error": self._redact(str(err)),
+            }
+        except Exception as err:  # diagnostics must not raise
+            result["describe_channel"] = {"ok": False, "error": type(err).__name__}
+        return result
+
+    def _redact(self, text: str) -> str:
+        text = text.replace(self._blid, "<BLID>")
+        # Account ids and ARNs in AWS error messages.
+        text = re.sub(r"arn:aws[^\s\"']*", "<ARN>", text)
+        return re.sub(r"\b\d{12}\b", "<ACCOUNT>", text)
+
+
+_CAMERA_HINTS = ("stream", "video", "camera", "kvs", "live", "viewpoint", "checkin")
+
+
+def _camera_fields(reported: dict[str, Any]) -> dict[str, Any]:
+    """Shadow fields that look camera-related, with value types only."""
+    found: dict[str, Any] = {}
+    for key, value in reported.items():
+        if any(hint in key.lower() for hint in _CAMERA_HINTS):
+            if isinstance(value, dict):
+                found[key] = sorted(value)
+            elif isinstance(value, bool | int | float) or value is None:
+                found[key] = value
+            else:
+                found[key] = type(value).__name__
+    return found
