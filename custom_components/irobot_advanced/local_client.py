@@ -199,6 +199,8 @@ class RoombaLocalClient:
         self._on_auth_failed = on_auth_failed
         self._auth_failed_reported = False
         self.last_refusal: int | None = None
+        # Last few commands sent, for diagnostics (no credentials in these).
+        self.sent: list[dict[str, Any]] = []
 
         self.state: dict[str, Any] = {}
         self.connected = False
@@ -299,7 +301,20 @@ class RoombaLocalClient:
     def _publish(self, topic: str, payload: Any) -> None:
         body = payload if isinstance(payload, str) else json.dumps(payload)
         _LOGGER.debug("%s -> %s: %s", self.blid, topic, body)
-        self._client.publish(topic, body, qos=0)
+        info = self._client.publish(topic, body, qos=0)
+        record: dict[str, Any] = {
+            "time": int(time.time()),
+            "topic": topic.rsplit("/", 1)[-1],
+            "connected": self.connected,
+            "rc": getattr(info, "rc", None),
+        }
+        if isinstance(payload, dict):
+            record["command"] = payload.get("command") or payload.get("do")
+            record["keys"] = sorted(payload)
+            if "regions" in payload:
+                record["regions"] = payload["regions"]
+                record["user_pmapv_id"] = payload.get("user_pmapv_id")
+        self.sent = [*self.sent[-14:], record]
 
     def send_command(self, command: str, **extra: Any) -> None:
         """Fire a top-level command. Payload shape lifted verbatim from the app."""

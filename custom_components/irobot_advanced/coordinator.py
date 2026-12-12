@@ -132,6 +132,46 @@ class IRobotCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         }
         self.async_update_listeners()
 
+    # ------------------------------------------------------- room cleaning
+
+    def map_version(self, pmap_id: str) -> str | None:
+        """The map version the robot itself holds, else the cloud's user version.
+
+        The robot reports ``pmaps: [{pmap_id: version}]``; a room clean naming a
+        different version than the robot's is ignored.
+        """
+        for item in self.reported.get("pmaps") or []:
+            if isinstance(item, dict) and pmap_id in item:
+                return str(item[pmap_id])
+        pmap = next(
+            (p for p in self.pmaps if (p.get("pmap_id") or p.get("id")) == pmap_id), {}
+        )
+        version = pmap.get("user_pmapv_id") or pmap.get("active_pmapv_id")
+        return str(version) if version else None
+
+    async def async_clean_rooms(self, pmap_id: str, region_ids: list[str]) -> None:
+        """Start a room clean, ending a mission the robot is still holding first.
+
+        After a Dock press mid-run the robot sits at ``cycle: clean`` /
+        ``phase: charge``: the old mission is still open and a new ``start``
+        is ignored. A ``stop`` closes it.
+        """
+        mission = self.mission
+        if mission.get("cycle") not in (None, "none") and mission.get("phase") in (
+            "charge",
+            "stop",
+            "pause",
+            "hmUsrDock",
+            "dockend",
+        ):
+            self.local.send_command("stop")
+            await asyncio.sleep(2)
+        self.local.clean_regions(
+            pmap_id,
+            [{"region_id": str(rid), "type": "rid"} for rid in region_ids],
+            user_pmapv_id=self.map_version(pmap_id),
+        )
+
     # ------------------------------------------------- local auth self-heal
 
     def _handle_local_auth_failed(self, rc: int) -> None:
@@ -296,8 +336,21 @@ class IRobotCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.pmap_umf_status[pmap_id] = "error: " + "; ".join(errors)
 
     @property
+    def robot_pmap_ids(self) -> list[str]:
+        """Maps the robot itself holds (``pmaps: [{id: version}]``)."""
+        return [
+            str(k)
+            for item in self.reported.get("pmaps") or []
+            if isinstance(item, dict)
+            for k in item
+        ]
+
+    @property
     def primary_pmap_id(self) -> str | None:
-        """The first map (in the cloud's order) whose geometry loaded."""
+        """The map the robot is on, else the first whose geometry loaded."""
+        for pmap_id in self.robot_pmap_ids:
+            if self.pmap_umf.get(pmap_id):
+                return pmap_id
         for pmap in self.pmaps:
             pmap_id = pmap.get("pmap_id") or pmap.get("id")
             if self.pmap_umf.get(pmap_id):
@@ -343,7 +396,12 @@ class IRobotCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def regions(self) -> list[dict[str, Any]]:
         """Flatten every named region across all known maps."""
         out: list[dict[str, Any]] = []
+        # Rooms on maps the robot no longer holds can't be cleaned; the cloud
+        # keeps old maps (a j9 listed 3 while holding 1).
+        on_robot = set(self.robot_pmap_ids)
         for pmap_id, detail in self.pmap_details.items():
+            if on_robot and pmap_id not in on_robot:
+                continue
             regions = (
                 detail.get("regions")
                 or detail.get("rooms")
