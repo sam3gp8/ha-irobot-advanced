@@ -93,10 +93,21 @@ class IRobotCloudClient:
             timeout=aiohttp.ClientTimeout(total=45),
         ) as resp:
             if resp.status in (401, 403):
-                # Credentials may have been revoked early -- drop them so the
-                # next call re-logs in.
-                self._auth.credentials = None
-                raise CloudAuthError(f"Cloud rejected the request ({resp.status})")
+                text = (await resp.text())[:300]
+                # Only an expired or invalid token warrants a fresh login. A
+                # plain 403 means "not allowed on this resource" (several map
+                # and omap paths answer that), and dropping the credentials for
+                # it forced a full account login on the next call, over and
+                # over: the login thrash seen on a j9 with 0.7.2.
+                lowered = text.lower()
+                if resp.status == 401 or any(
+                    marker in lowered
+                    for marker in ("expired", "invalid", "security token", "signature")
+                ):
+                    self._auth.credentials = None
+                self._auth.denied_count += 1
+                self._auth.last_denied = f"{resp.status} {method} {path}"[:160]
+                raise CloudAuthError(f"Cloud rejected the request ({resp.status}): {text[:120]}")
             resp.raise_for_status()
             return await resp.read() if raw else await resp.json(content_type=None)
 
