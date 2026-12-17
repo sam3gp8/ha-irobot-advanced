@@ -143,6 +143,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     _async_register_services(hass)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
+    if coordinator.cloud is not None:
+        # Cloud data (maps, missions) arrives after setup so a slow or
+        # unreachable cloud never delays or blocks the local robot.
+        entry.async_create_background_task(
+            hass, coordinator.async_refresh(), f"{DOMAIN} first cloud refresh"
+        )
     return True
 
 

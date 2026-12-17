@@ -17,6 +17,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Replace heuristic UMF layer parsing once enough map samples are available.
 
+## [0.7.8] — 2026-12-17
+
+### Fixed
+
+- Cloud refresh no longer starved by the robot's own updates. Every local MQTT
+  push restarted the 15-minute cloud timer, so while the robot was online the
+  maps, mission history and cloud sign-in were effectively only fetched once,
+  at startup. Local pushes now update entities without touching the timer.
+- Setup no longer waits on the iRobot cloud. Setup took ~10 s on a j9 (cloud
+  sign-in plus three map downloads) and could hang for minutes on a slow or
+  unreachable cloud. The robot and its saved maps now come up immediately and
+  the cloud is fetched in the background; a rejected password still triggers
+  re-authentication.
+- Diagnostics: a map whose saved copy is already the current version now
+  reports `ok (saved copy is current)` instead of `saved copy`.
+
 ## [0.7.7] — 2026-12-12
 
 ### Added
