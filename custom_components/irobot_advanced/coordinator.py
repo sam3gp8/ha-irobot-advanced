@@ -113,6 +113,9 @@ class IRobotCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.obstacles: list[dict[str, Any]] = []
         self.cloud_error: str | None = None
         self._last_omap_spatial: dict[str, Any] | None = None
+        # Set up without waiting on the cloud: the first refresh is local only
+        # and the cloud is fetched in the background once entities exist.
+        self._skip_cloud_once = True
 
     # ------------------------------------------------------------------ setup
 
@@ -143,7 +146,11 @@ class IRobotCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     # ------------------------------------------------------------- local push
 
     def _handle_local_state(self, state: dict[str, Any]) -> None:
-        self.async_set_updated_data(state)
+        # Not async_set_updated_data: that also restarts the cloud refresh
+        # timer, and the robot pushes far more often than every 15 minutes, so
+        # the cloud refresh (maps, missions, token renewal) would never run.
+        self.data = state
+        self.async_update_listeners()
 
     def _handle_position(self, payload: dict[str, Any]) -> None:
         pose = payload.get("pose") or payload
@@ -278,7 +285,9 @@ class IRobotCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def _async_update_data(self) -> dict[str, Any]:
         """Refresh cloud-only data. Local state arrives out-of-band via push."""
-        if self.cloud is not None:
+        if self._skip_cloud_once:
+            self._skip_cloud_once = False
+        elif self.cloud is not None:
             try:
                 await self._async_refresh_cloud()
                 self.cloud_error = None
@@ -347,6 +356,7 @@ class IRobotCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """
         assert self.cloud is not None
         if self._pmap_umf_version.get(pmap_id) in versions and pmap_id in self.pmap_umf:
+            self.pmap_umf_status[pmap_id] = "ok (saved copy is current)"
             return
         errors = []
         for version in versions:
